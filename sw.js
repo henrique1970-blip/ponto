@@ -17,7 +17,9 @@
 // em vez de deixá-lo servível a partir do cache.
 // v7: o Apps Script embutido ganhou a seção de jornadas e cálculo de horas.
 //     Sem o bump, a tela de Admin continuaria mostrando o código antigo.
-const CACHE_APP = 'ponto-app-v13';
+// v14: cadastro ganhou visitante e plantão, e a regra de entrada/saída passou
+//      a ser por jornada aberta (as mesmas quatro configurações do ponto2).
+const CACHE_APP = 'ponto-app-v14';
 const CACHE_LIB = 'ponto-lib-v1';
 const MANTER    = [CACHE_APP, CACHE_LIB];
 

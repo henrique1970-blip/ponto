@@ -26,6 +26,9 @@ Cobre a política de localização inteira:
 | Sem rede, sem localização | grava com `lat`/`lon` nulos e `semLocal: true` |
 | Permissão negada, mesmo sem rede | bloqueia |
 | `navigator.onLine` mentindo | a sondagem de rede desempata |
+| Saída logo depois da entrada | travada pelo intervalo curto; 30 min depois libera |
+| Configurações da jornada | validação de faixa, campo em branco volta ao padrão, grava em `cfg` |
+| Cadastro com plantão | campo gravado, etiqueta na lista |
 
 O último grupo confere que **nenhum erro apareceu no console**. É a rede de
 segurança mais importante: em 07/2026 um `SyntaxError` de um parêntese faltando
@@ -48,26 +51,33 @@ IndexedDB.
 | Meia hora depois | grava `type:'exit'` |
 | Funcionário sem a marca | só saída, com a trava de 12h |
 
-## `ponto2-regra.test.js`
+## `regra.test.js` — a regra de entrada/saída, nos dois apps
 
-Recorta do **`ponto2/index.html` de verdade** a seção `planoDoRegistro` — a
-regra que decide se a próxima marcação da pessoa é entrada ou saída — e a roda
-numa VM do Node contra um histórico de ponto falso. Não precisa de jsdom nem de
-câmera.
+Recorta do **`index.html` de verdade** a seção `planoDoRegistro` — a regra que
+decide se a próxima marcação da pessoa é entrada ou saída, e se já está
+liberada — e a roda numa VM do Node contra um histórico de ponto falso, com
+relógio simulado. Não precisa de jsdom nem de câmera.
 
-O ponto2 é um app de **saída**: quem não estiver marcado como "entrada e saída"
-no cadastro continua registrando só a saída, com a trava de 12h de sempre. O
-teste cobre as duas metades:
+A regra é a **mesma** na raiz e no ponto2, então o arquivo roda duas vezes:
+
+```bash
+node regra.test.js          # ponto2/index.html
+node regra.test.js raiz     # index.html (a raiz)
+```
 
 | Cenário | Esperado |
 |---|---|
-| Sem a marca, saída há 2h | Saída, travada (12h) |
-| Sem a marca, saída há 13h | Saída, liberada |
-| Com a marca, sem histórico | Entrada |
-| Com a marca, entrada há 1min | Saída, travada (intervalo curto) |
-| Com a marca, entrada de ontem 23:00 | Saída — o turno noturno fecha |
-| Com a marca, entrada além da janela | Entrada; a saída esquecida não prende ninguém |
-| Cadastro antigo, sem o campo `duplo` | só saída |
+| Sem histórico | Entrada |
+| Entrada há 1min | Saída, travada (intervalo curto) |
+| Saída há 1h, mesmo dia | Entrada liberada — volta de intervalo |
+| Saída há 6h, mesmo dia | Entrada travada (12h) — jornada nova |
+| Entrada de ontem 23:00 | Saída — o turno noturno fecha |
+| Entrada além da janela | Entrada; a saída esquecida não prende ninguém |
+| Saída 23:50, volta 00:05 | Entrada liberada — corte de meia-noite |
+| Plantão, 6 marcações na noite | todas passam, alternadas |
+| `minHours`/`minEntre`/`pausaMax` = 0 | cada trava desliga sozinha |
+
+Se um dia as duas regras divergirem de propósito, é aqui que aparece.
 
 ## `apps-script.test.js` — a planilha da raiz
 

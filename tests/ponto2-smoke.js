@@ -6,7 +6,7 @@
 // Este teste dirige a alternância inteira no mesmo boot — é onde um `type`
 // trocado apareceria antes de virar linha errada na folha.
 //
-// A regra em si (sem tela) tem teste próprio em `ponto2-regra.test.js`.
+// A regra em si (sem tela) tem teste próprio em `regra.test.js`.
 const fs = require('fs');
 const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');

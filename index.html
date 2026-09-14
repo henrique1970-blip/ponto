@@ -77,6 +77,10 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .field label{display:block;font-size:.78rem;color:var(--text2);margin-bottom:4px;font-weight:500}
 .field input,.field select{width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:9px;font-size:.95rem;font-family:inherit;color:var(--text);background:#fff;transition:border-color .2s}
 .field input:focus,.field select:focus{outline:none;border-color:var(--blue)}
+.field-chk{display:flex;align-items:center;gap:9px;margin-bottom:11px}
+.field-chk input{width:19px;height:19px;flex-shrink:0;accent-color:var(--blue)}
+.field-chk label{font-size:.85rem;font-weight:600;color:var(--text)}
+.hint{font-size:.72rem;color:var(--text2);line-height:1.5;margin-top:-5px;margin-bottom:11px}
 .btn{padding:10px 16px;border:none;border-radius:9px;font-size:.88rem;font-weight:700;cursor:pointer;transition:opacity .15s}
 .btn:active{opacity:.8}
 .btn-blue{background:var(--blue);color:#fff}
@@ -93,6 +97,8 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .uinfo{flex:1;min-width:0}
 .uname{font-weight:700;font-size:.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .uphotos{font-size:.75rem;color:var(--text2)}
+.tag-plantao{font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;
+  background:#DBEAFE;color:#1E40AF;border-radius:5px;padding:1px 5px;vertical-align:middle}
 .empty-msg{font-size:.85rem;color:var(--text2);text-align:center;padding:12px 0}
 
 /* ---- PUNCH LOG ---- */
@@ -256,6 +262,46 @@ details summary{cursor:pointer;font-size:.82rem;color:var(--blue);font-weight:60
         <label>PIN de administrador (mín. 4 dígitos)</label>
         <input id="cfgPin" type="password" placeholder="Deixe em branco para não alterar">
       </div>
+      <div class="field">
+        <label>Intervalo mínimo entre jornadas do mesmo funcionário (horas)</label>
+        <input id="cfgMinH" type="number" min="0" max="24" step="1" placeholder="12">
+      </div>
+      <p class="hint">É o intervalo entre uma jornada e a seguinte, contado da última
+        saída — e vale <b>dentro do mesmo dia</b>. Não vale na volta de um
+        <b>intervalo</b> (veja a pausa máxima abaixo): almoçar não começa jornada nova.
+        Virando o dia, a pessoa pode reabrir na hora: é o que permite
+        <b>cortar a jornada na meia-noite</b> (saída 23:50, entrada 00:05) sem perder a
+        noite. Nesse caso vale só o intervalo curto abaixo.
+        Não vale para quem está marcado como <b>plantão</b> no cadastro — para esses,
+        sair e voltar é o trabalho, e só o intervalo curto abaixo se aplica.
+        Padrão: <b>12h</b>. Use <b>0</b> para desligar a trava (não recomendado).</p>
+
+      <div class="field">
+        <label>Duração máxima da jornada (horas)</label>
+        <input id="cfgJornada" type="number" min="1" max="24" step="1" placeholder="16">
+      </div>
+      <p class="hint">Depois de uma entrada, o app oferece a saída até esse prazo — é o
+        que faz o turno da noite (entra 23:00, sai 04:00) fechar no dia seguinte. Passado
+        o prazo, entende que a saída foi esquecida e volta a oferecer entrada.
+        Padrão: <b>16h</b>.</p>
+
+      <div class="field">
+        <label>Intervalo mínimo entre a entrada e a saída (minutos)</label>
+        <input id="cfgMinEntre" type="number" min="0" max="240" step="1" placeholder="5">
+      </div>
+      <p class="hint">Separa a saída da entrada recém-batida: sem esse prazo, um segundo
+        toque com a pessoa ainda na frente da câmera fecharia a jornada que acabou de
+        abrir. É também o que separa a saída da reabertura no corte de meia-noite.
+        Padrão: <b>5 min</b>.</p>
+
+      <div class="field">
+        <label>Pausa máxima que continua a mesma jornada (horas)</label>
+        <input id="cfgPausa" type="number" min="0" max="12" step="1" placeholder="4">
+      </div>
+      <p class="hint">Almoço, café, ronda: sair e voltar dentro desse prazo é
+        <b>intervalo</b>, não jornada nova — a trava longa acima não se aplica na volta.
+        Passado o prazo, voltar é começar outra jornada e a trava vale.
+        Padrão: <b>4h</b>. Use <b>0</b> para não permitir intervalo.</p>
       <button class="btn btn-blue btn-full" onclick="saveSettings()">Salvar configurações</button>
     </div>
 
@@ -343,6 +389,12 @@ details summary{cursor:pointer;font-size:.82rem;color:var(--blue);font-weight:60
       <label>Nome completo</label>
       <input id="regName" type="text" placeholder="Ex: Maria Silva" autocomplete="off">
     </div>
+    <div class="field-chk">
+      <input id="regPlantao" type="checkbox">
+      <label for="regPlantao">Plantão — <b>várias entradas e saídas por dia</b></label>
+    </div>
+    <p class="hint">Para quem sai e volta durante o turno — ronda de pivô, chamado noturno.
+      Sem isto, a pessoa registra <b>uma jornada por dia</b> e a trava de 12h barra a segunda.</p>
     <video id="regVideo" class="reg-video" autoplay muted playsinline></video>
     <div class="thumbs" id="thumbs"></div>
     <div class="reg-status" id="regStatus">Tire 3 fotos para melhor precisão (mínimo 1).</div>
@@ -579,9 +631,24 @@ let detBusy    = false;  // evita detecções sobrepostas em aparelho lento
 let punching   = false;  // trava o botão do início ao fim do registro
 let coolUntil  = 0;      // carência após registrar, evita toque duplo
 
+// Regra de jornada — os mesmos quatro ajustes do ponto2, com os mesmos padrões
+// e as mesmas chaves em `cfg`. Ver planoDoRegistro().
+const DEFAULT_MIN_H     = 12;  // intervalo mínimo entre jornadas do mesmo funcionário (horas)
+const DEFAULT_JORNADA_H = 16;  // prazo em que uma entrada em aberto ainda vira saída
+const DEFAULT_MIN_ENTRE =  5;  // intervalo mínimo entre a entrada e a sua saída (minutos)
+const DEFAULT_PAUSA_H   =  4;  // pausa que ainda é a MESMA jornada (almoço, café, ronda)
+let minHours = DEFAULT_MIN_H;
+let jornadaH = DEFAULT_JORNADA_H;
+let minEntre = DEFAULT_MIN_ENTRE;
+let pausaMax = DEFAULT_PAUSA_H;
+
 // ─── INIT ───────────────────────────────────────────────────────────────────
 async function init() {
   await openDB();
+  minHours = await getCfg('minhours', DEFAULT_MIN_H);
+  jornadaH = await getCfg('jornadah', DEFAULT_JORNADA_H);
+  minEntre = await getCfg('minentre', DEFAULT_MIN_ENTRE);
+  pausaMax = await getCfg('pausah',   DEFAULT_PAUSA_H);
 
   // O service worker precisa estar no ar antes da lib e dos modelos: é ele que
   // os serve do cache quando não há internet.
@@ -771,7 +838,8 @@ async function detectOnce() {
   if (matcher) {
     const m = matcher.findBestMatch(best.descriptor);
     if (m.label !== 'unknown' && m.distance < 0.55) {
-      curMatch = {name: m.label, distance: m.distance};
+      const user = userPorNome(m.label);
+      curMatch = {name: m.label, distance: m.distance, plantao: !!(user && user.plantao)};
       badge.textContent  = m.label;
       badge.style.display = 'block';
       await setPunchBtn(curMatch);
@@ -993,7 +1061,14 @@ async function setPunchBtn(match, msg='Aguardando rosto…') {
     btn.textContent = '📍 Ative a localização';
     return;
   }
-  const type   = await nextType(match.name);
+  const plano = await planoDoRegistro(match);
+  if (plano.block) {                          // a marcação que falta ainda está travada
+    btn.disabled = true;
+    btn.className = 'btn-punch';
+    btn.textContent = blockMsg(plano.block);
+    return;
+  }
+  const type   = plano.type;
   btn.disabled = false;
   if (geoOk) {
     btn.className= 'btn-punch '+(type==='entry'?'entry':'exit');
@@ -1005,22 +1080,102 @@ async function setPunchBtn(match, msg='Aguardando rosto…') {
   }
 }
 
-async function nextType(name) {
-  const all   = await dbAll('punches');
-  const today = new Date().toDateString();
-  const mine  = all
-    .filter(p=>p.userName===name && new Date(p.timestamp).toDateString()===today)
-    .sort((a,b)=> new Date(a.timestamp) - new Date(b.timestamp));
-  const last  = mine[mine.length-1];
-  return (!last || last.type==='exit') ? 'entry' : 'exit';
+// ─── O QUE ESTA PESSOA REGISTRA AGORA ───────────────────────────────────────
+// A mesma regra do ponto2, trazida para cá. Todo mundo registra ENTRADA E
+// SAÍDA, alternando: a primeira marcação da jornada é a entrada, a seguinte é a
+// saída. A jornada admite INTERVALOS — almoço, café — e sair e voltar dentro da
+// pausa máxima continua a mesma jornada. Quem está marcado com `plantao` no
+// cadastro pode ir e voltar sem esse limite, quantas vezes o turno pedir.
+//
+// A decisão NÃO é por dia civil, é pela JORNADA ABERTA: vale a última marcação
+// da pessoa, de que dia for. Filtrar por `toDateString()` — como este app fazia
+// — fazia quem entra às 23:00 ver "Entrada" de novo às 04:00, e a jornada
+// noturna nunca fechava.
+//
+// Devolve { type:'entry'|'exit', block:null|{last,freeAt} }. `block` preenchido
+// significa: é essa a marcação que falta, mas ainda não está liberada.
+async function planoDoRegistro(user) {
+  const all  = await dbAll('punches');
+  const mine = all
+    .filter(p => p.userName === user.name)
+    .sort((a,b) => new Date(a.timestamp) - new Date(b.timestamp));
+  const last = mine[mine.length - 1] || null;
+
+  // Entrada em aberto dentro da jornada: o que falta é a saída. A trava aqui é
+  // curta, e existe só para um segundo toque com a pessoa ainda enquadrada não
+  // fechar a jornada que acabou de abrir.
+  if (last && last.type === 'entry' && horasDesde(last) <= jornadaH) {
+    return { type: 'exit', block: travaMinutos(last, minEntre) };
+  }
+
+  // Nada em aberto — ou entrada tão velha que a saída foi esquecida (não trava
+  // ninguém por isso: a jornada anterior fica aberta na planilha, que é o
+  // registro honesto, e a pessoa começa a de hoje).
+  if (!last || last.type !== 'exit') return { type: 'entry', block: null };
+
+  // Falta decidir a trava da entrada. `minHours` separa uma jornada da
+  // seguinte, mas há três casos em que a volta NÃO é jornada nova:
+  //
+  // - PAUSA CURTA (≤ pausaMax): intervalo dentro da jornada — almoço, café.
+  //   Sem isto, quem saísse para o almoço às 11:30 só voltaria a bater às 23:30.
+  // - PLANTÃO: para quem faz ronda, sair e voltar é o trabalho, e a volta pode
+  //   passar da pausa máxima.
+  // - VIROU O DIA: o corte de meia-noite (saída 23:50, entrada 00:05) é uma
+  //   jornada só, partida em dois dias para a planilha fechar os pares por
+  //   data. Aplicar as 12h ali perderia a noite inteira.
+  //
+  // Nesses três, vale só o intervalo curto, que continua impedindo a reabertura
+  // acidental logo depois de registrar.
+  const pausaCurta    = horasDesde(last) <= pausaMax;
+  const semTravaLonga = user.plantao || pausaCurta || !mesmoDia(last);
+  return {
+    type : 'entry',
+    block: semTravaLonga ? travaMinutos(last, minEntre) : travaHoras(last, minHours),
+  };
 }
 
+const mesmoDia = p =>
+  new Date(p.timestamp).toDateString() === new Date().toDateString();
+
+const horasDesde = p => (Date.now() - new Date(p.timestamp).getTime()) / 3600e3;
+
+function travaHoras(last, horas) {
+  if (!last || !horas) return null;                 // 0 = trava desligada
+  const freeAt = new Date(last.timestamp).getTime() + horas * 3600e3;
+  return Date.now() < freeAt ? { last, freeAt } : null;
+}
+
+function travaMinutos(last, minutos) {
+  if (!last || !minutos) return null;
+  const freeAt = new Date(last.timestamp).getTime() + minutos * 60e3;
+  return Date.now() < freeAt ? { last, freeAt } : null;
+}
+
+function blockMsg(block) {
+  const d    = new Date(block.last.timestamp);
+  const hoje = new Date().toDateString() === d.toDateString();
+  const quando = hoje
+    ? `às ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`
+    : `em ${d.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'})} às ${d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})}`;
+
+  const faltam = block.freeAt - Date.now();
+  const h = Math.floor(faltam / 3600e3);
+  const min = Math.ceil((faltam % 3600e3) / 60e3);
+  const restante = h > 0 ? `${h}h${String(min).padStart(2,'0')}` : `${min}min`;
+
+  // A mensagem fala da marcação ANTERIOR — é ela que está segurando.
+  const tipo = block.last.type === 'entry' ? 'Entrada' : 'Saída';
+  return `${tipo} já registrada ${quando} · libera em ${restante}`;
+}
+
+// ─── REGISTRO ───────────────────────────────────────────────────────────────
 async function doPunch() {
   if (!curMatch || punching || Date.now() < coolUntil) return;
   if (!podeRegistrar()) { showGpsModal(); return; }
 
   punching = true;
-  const name = curMatch.name;
+  const quem = curMatch;       // o loop de detecção segue trocando curMatch
+  const name = quem.name;
   const btn  = document.getElementById('btnPunch');
   btn.disabled = true;
 
@@ -1046,7 +1201,11 @@ async function doPunch() {
       showGeoWarn(true);
     }
 
-    const type  = await nextType(name);
+    // Decide de novo aqui, não na tela: a leitura do GPS levou segundos e a
+    // trava pode ter mudado de estado nesse meio-tempo.
+    const plano = await planoDoRegistro(quem);
+    if (plano.block) { toast(blockMsg(plano.block), 4000); return; }
+    const type  = plano.type;
     const locNm = await getCfg('loc','Local não configurado');
     await dbPut('punches', {
       userName    : name,
@@ -1118,6 +1277,10 @@ async function goAdmin() {
   document.getElementById('cfgLoc').value = await getCfg('loc','');
   document.getElementById('cfgUrl').value = await getCfg('webhook','');
   document.getElementById('cfgPin').value = '';
+  document.getElementById('cfgMinH').value    = minHours;
+  document.getElementById('cfgJornada').value = jornadaH;
+  document.getElementById('cfgMinEntre').value= minEntre;
+  document.getElementById('cfgPausa').value   = pausaMax;
   renderUserList();
   renderPlog();
   updInstallUI();
@@ -1139,10 +1302,46 @@ async function saveSettings() {
   const loc  = document.getElementById('cfgLoc').value.trim();
   const url  = document.getElementById('cfgUrl').value.trim();
   const pin  = document.getElementById('cfgPin').value.trim();
+
+  // Valida ANTES de gravar qualquer coisa: meia configuração salva é pior que
+  // nenhuma — o PIN já entrava mesmo quando o resto era recusado.
+  if (pin.length > 0 && pin.length < 4) { toast('PIN deve ter ao menos 4 dígitos.'); return; }
+
+  const rawH = document.getElementById('cfgMinH').value.trim();
+  const hrs  = rawH === '' ? DEFAULT_MIN_H : Number(rawH);
+  if (!Number.isFinite(hrs) || hrs < 0 || hrs > 24) {
+    toast('Intervalo mínimo deve ser um número entre 0 e 24 horas.'); return;
+  }
+
+  const rawJ = document.getElementById('cfgJornada').value.trim();
+  const jor  = rawJ === '' ? DEFAULT_JORNADA_H : Number(rawJ);
+  if (!Number.isFinite(jor) || jor < 1 || jor > 24) {
+    toast('Duração da jornada deve ser um número entre 1 e 24 horas.'); return;
+  }
+
+  const rawE = document.getElementById('cfgMinEntre').value.trim();
+  const ent  = rawE === '' ? DEFAULT_MIN_ENTRE : Number(rawE);
+  if (!Number.isFinite(ent) || ent < 0 || ent > 240) {
+    toast('Intervalo entre entrada e saída deve ser entre 0 e 240 minutos.'); return;
+  }
+
+  const rawP = document.getElementById('cfgPausa').value.trim();
+  const pau  = rawP === '' ? DEFAULT_PAUSA_H : Number(rawP);
+  if (!Number.isFinite(pau) || pau < 0 || pau > 12) {
+    toast('Pausa máxima deve ser um número entre 0 e 12 horas.'); return;
+  }
+
   await setCfg('loc', loc);
   await setCfg('webhook', url);
   if (pin.length >= 4) await setCfg('pin', pin);
-  else if (pin.length > 0) { toast('PIN deve ter ao menos 4 dígitos.'); return; }
+  await setCfg('minhours', hrs);
+  await setCfg('jornadah', jor);
+  await setCfg('minentre', ent);
+  await setCfg('pausah', pau);
+  minHours = hrs;
+  jornadaH = jor;
+  minEntre = ent;
+  pausaMax = pau;
   setWatermark();
   toast('Configurações salvas! ✓');
 }
@@ -1154,7 +1353,7 @@ function renderUserList() {
     <div class="user-item">
       <img class="uavatar" src="${u.thumb||''}" onerror="this.style.visibility='hidden'">
       <div class="uinfo">
-        <div class="uname">${esc(u.name)}</div>
+        <div class="uname">${esc(u.name)}${u.plantao ? ' <span class="tag-plantao">plantão</span>' : ''}</div>
         <div class="uphotos">${u.descs.length} foto(s)</div>
       </div>
       <button class="btn btn-red btn-sm" onclick="delUser(${u.id})">Remover</button>
@@ -1188,6 +1387,9 @@ async function loadUsers() {
   buildMatcher();
 }
 
+// O matcher devolve só o nome; o cadastro (plantão) vem daqui.
+const userPorNome = name => users.find(u => u.name === name) || null;
+
 function buildMatcher() {
   if (!users.length) { matcher = null; return; }
   try {
@@ -1204,6 +1406,7 @@ async function openReg() {
   regDescs  = [];
   regThumbs = [];
   document.getElementById('regName').value    = '';
+  document.getElementById('regPlantao').checked = false;
   document.getElementById('thumbs').innerHTML = '';
   document.getElementById('regStatus').textContent = 'Tire 3 fotos para melhor precisão (mínimo 1).';
   document.getElementById('btnSave').disabled = true;
@@ -1275,22 +1478,37 @@ async function saveUser() {
   if (!name)          { toast('Informe o nome do funcionário.'); return; }
   if (!regDescs.length) { toast('Capture ao menos 1 foto.'); return; }
 
+  const plantao = document.getElementById('regPlantao').checked;
+
   const existing = users.find(u=>u.name.toLowerCase()===name.toLowerCase());
   if (existing) {
-    if (!confirm(`"${name}" já está cadastrado. Substituir as fotos?`)) return;
-    existing.descs = regDescs;
-    existing.thumb = regThumbs[0];
+    // O modal abre sempre com as caixas limpas. Recadastrar as fotos de quem é
+    // plantão apagaria a marca em silêncio — e a pessoa voltaria a uma jornada
+    // por dia sem ninguém perceber. Então avisa.
+    let msg = `"${name}" já está cadastrado. Substituir as fotos?`;
+    if (existing.plantao && !plantao) {
+      msg += '\n\n⚠ O plantão está DESMARCADO: ele volta a uma jornada por dia.';
+    } else if (!existing.plantao && plantao) {
+      msg += '\n\n➕ Plantão ligado: várias entradas e saídas por dia.';
+    }
+    if (!confirm(msg)) return;
+    existing.descs   = regDescs;
+    existing.thumb   = regThumbs[0];
+    existing.plantao = plantao;
     await dbPut('users', existing);
   } else {
     await dbPut('users', {
       name,
       descs: regDescs,
       thumb: regThumbs[0],
+      plantao,
       at   : new Date().toISOString(),
     });
   }
 
-  toast(`"${name}" cadastrado com sucesso! ✓`);
+  toast(`"${name}" cadastrado como ${
+    plantao ? 'funcionário (plantão: várias por dia)'
+            : 'funcionário (entrada e saída)'}! ✓`);
   closeReg();
   await loadUsers();
   renderUserList();

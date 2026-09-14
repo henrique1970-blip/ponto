@@ -35,8 +35,11 @@ html = html.replace('</body>', `<script>
     set netAt(v){netAt=v},              // invalida o veredito de rede guardado
     get punching(){return punching},
     get OPTS(){return OPTS},            // criado só depois dos modelos (offline)
-    podeRegistrar, temRede,
-    doPunch, setPunchBtn, dbAll, setCfg, onGeoErr, onGeoOk, showGpsModal,
+    get minHours(){return minHours}, get jornadaH(){return jornadaH},
+    get minEntre(){return minEntre}, get pausaMax(){return pausaMax},
+    set regDescs(v){regDescs=v}, set regThumbs(v){regThumbs=v},
+    podeRegistrar, temRede, userPorNome, saveSettings, saveUser,
+    doPunch, setPunchBtn, dbAll, dbPut, getCfg, setCfg, onGeoErr, onGeoOk, showGpsModal,
   };
 </script></body>`);
 
@@ -86,6 +89,16 @@ const dom = new JSDOM(html, {
 const w = dom.window;
 const $ = id => w.document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Recua no tempo a marcação mais recente. A regra de entrada/saída conta os
+// intervalos pelo relógio real; em vez de esperar 5 min, o teste envelhece o
+// registro no banco — do jeito que ele estaria depois desse tempo.
+async function envelhece(minutos) {
+  const regs = await w.__t.dbAll('punches');
+  const r = regs[regs.length - 1];
+  r.timestamp = new Date(new Date(r.timestamp).getTime() - minutos * 60e3).toISOString();
+  await w.__t.dbPut('punches', r);
+}
 
 let falhas = 0;
 function ok(cond, nome, extra='') {
@@ -156,6 +169,24 @@ function ok(cond, nome, extra='') {
   ok($('btnPunch').disabled === true && /aguarde/.test($('btnPunch').textContent),
      'botão mostra a carência', $('btnPunch').textContent);
 
+  console.log('\n【3b】 Intervalo entre a entrada e a saída — a trava da regra, não a carência');
+  // Passada a carência de 8 s, a pessoa ainda está na frente da câmera. É o
+  // intervalo curto (5 min) que impede a saída de fechar a jornada recém-aberta.
+  w.__t.coolUntil = 0;
+  await w.__t.setPunchBtn(w.__t.curMatch);
+  ok($('btnPunch').disabled === true, 'saída logo depois da entrada fica travada');
+  ok(/Entrada já registrada/.test($('btnPunch').textContent) && /libera em/.test($('btnPunch').textContent),
+     'o botão explica qual marcação está segurando', $('btnPunch').textContent);
+  await w.__t.doPunch();
+  await sleep(300);
+  regs = await w.__t.dbAll('punches');
+  ok(regs.length === 1, 'doPunch() respeita a trava mesmo chamado direto', 'há ' + regs.length);
+
+  await envelhece(30);          // meia hora depois…
+  await w.__t.setPunchBtn(w.__t.curMatch);
+  ok($('btnPunch').disabled === false && /Registrar Saída/.test($('btnPunch').textContent),
+     'meia hora depois, oferece a Saída', $('btnPunch').textContent);
+
   console.log('\n【4】 SEM rede + sem localização — libera, mas sem coordenadas');
   geoMode = 'off';  netMode = false;  fetchOk = false;
   w.__t.coolUntil = 0;          // dispensa a carência do teste anterior
@@ -181,6 +212,7 @@ function ok(cond, nome, extra='') {
   regs = await w.__t.dbAll('punches');
   ok(regs.length === 2, 'gravou o 2º registro', 'há ' + regs.length);
   const r2 = regs[1] || {};
+  ok(r2.type === 'exit', 'o 2º registro é a Saída da jornada aberta', r2.type);
   ok(r2.lat === null && r2.lon === null, 'gravado sem coordenadas', r2.lat + ',' + r2.lon);
   ok(r2.semLocal === true, 'marcado com semLocal', r2.semLocal);
   ok(r2.timestamp && r2.locationName === 'Fazenda Exemplo', 'horário e local continuam valendo');
@@ -209,6 +241,7 @@ function ok(cond, nome, extra='') {
   w.__t.coolUntil = 0;
   w.__t.geoLast   = 0;
   w.__t.netAt     = 0;
+  await envelhece(10);          // a volta do intervalo só libera passados 5 min
   ok((await w.__t.temRede()) === false, 'temRede() confia na sondagem, não no onLine');
   w.__t.netAt = 0;
   w.__t.onGeoErr({ code:2, message:'Position unavailable' });
@@ -219,6 +252,43 @@ function ok(cond, nome, extra='') {
   regs = await w.__t.dbAll('punches');
   ok(regs.length === 3, 'gravou o 3º registro', 'há ' + regs.length);
   ok((regs[2]||{}).lat === null, '3º registro também sem coordenadas');
+  ok((regs[2]||{}).type === 'entry', '3º registro é a volta do intervalo: Entrada', (regs[2]||{}).type);
+
+  console.log('\n【8】 Configurações da jornada — validação e persistência');
+  const cfgs = () => [w.__t.minHours, w.__t.jornadaH, w.__t.minEntre, w.__t.pausaMax].join('/');
+  ok(cfgs() === '12/16/5/4', 'padrões: 12h / 16h / 5min / 4h', cfgs());
+  $('cfgMinH').value = '10'; $('cfgJornada').value = '20'; $('cfgMinEntre').value = '3'; $('cfgPausa').value = '2';
+  await w.__t.saveSettings();
+  ok(cfgs() === '10/20/3/2', 'salvar aplica os quatro valores na hora', cfgs());
+  ok(await w.__t.getCfg('minhours') === 10 && await w.__t.getCfg('jornadah') === 20 &&
+     await w.__t.getCfg('minentre') === 3 && await w.__t.getCfg('pausah') === 2,
+     'e grava em cfg com as mesmas chaves do ponto2');
+  $('cfgJornada').value = '30';                 // fora da faixa
+  await w.__t.saveSettings();
+  ok(w.__t.jornadaH === 20, 'valor fora da faixa é recusado sem tocar no que estava', w.__t.jornadaH);
+  $('cfgMinH').value = ''; $('cfgJornada').value = ''; $('cfgMinEntre').value = ''; $('cfgPausa').value = '';
+  await w.__t.saveSettings();
+  ok(cfgs() === '12/16/5/4', 'campo em branco volta ao padrão', cfgs());
+
+  console.log('\n【9】 Cadastro — plantão');
+  // Sem a caixa de visitante: este app roda no celular de cada um, na lavoura —
+  // não há totem nem gente de fora passando na frente da câmera.
+  ok($('regBlocked') === null, 'a raiz não tem a caixa de visitante');
+  w.__t.regDescs  = [[0.1, 0.2, 0.3]];
+  w.__t.regThumbs = ['data:,'];
+  $('regName').value = 'Lincon'; $('regPlantao').checked = true;
+  await w.__t.saveUser();
+  w.__t.regDescs  = [[0.5, 0.5, 0.5]];
+  w.__t.regThumbs = ['data:,'];
+  $('regName').value = 'Beto'; $('regPlantao').checked = false;
+  await w.__t.saveUser();
+  const lincon = w.__t.userPorNome('Lincon'), beto = w.__t.userPorNome('Beto');
+  ok(lincon && lincon.plantao === true, 'plantão gravado no cadastro',
+     JSON.stringify(lincon && {plantao: lincon.plantao}));
+  ok(beto && beto.plantao === false, 'sem a caixa, fica como funcionário comum',
+     JSON.stringify(beto && {plantao: beto.plantao}));
+  ok(/tag-plantao/.test($('userList').innerHTML), 'a lista mostra a etiqueta plantão');
+  ok(!$('modalReg').classList.contains('on'), 'modal fecha depois de salvar');
 
   console.log('\n【7】 Erros de JavaScript');
   ok(erros.length === 0, 'nenhum erro no console', erros.join(' | '));

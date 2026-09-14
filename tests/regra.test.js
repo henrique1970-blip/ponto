@@ -1,6 +1,11 @@
-// Testa a regra de entrada/saída do ponto2 (planoDoRegistro) extraída do
-// ponto2/index.html DE VERDADE e executada numa VM do Node — sem jsdom, sem
-// câmera, sem face-api: só a decisão "o que esta pessoa registra agora".
+// Testa a regra de entrada/saída (planoDoRegistro) extraída do index.html DE
+// VERDADE e executada numa VM do Node — sem jsdom, sem câmera, sem face-api:
+// só a decisão "o que esta pessoa registra agora".
+//
+// A regra é a MESMA nos dois apps, e este arquivo roda contra os dois:
+//   node regra.test.js          → ponto2/index.html
+//   node regra.test.js raiz     → index.html (a raiz)
+// Se um dia as duas divergirem de propósito, é aqui que a divergência aparece.
 //
 // É a peça de risco da mudança. O app registra ENTRADA E SAÍDA para todo mundo:
 // a primeira marcação da jornada é a entrada, a seguinte é a saída. A jornada
@@ -11,15 +16,22 @@ const fs   = require('fs');
 const vm   = require('vm');
 const path = require('path');
 
-const SRC = fs.readFileSync(path.join(__dirname, '..', 'ponto2', 'index.html'), 'utf8');
+const ALVOS = {
+  ponto2: { arquivo: path.join('ponto2', 'index.html'), fim: '// ─── CONFIRMAÇÃO' },
+  raiz  : { arquivo: 'index.html',                      fim: '// ─── REGISTRO' },
+};
+const ALVO = ALVOS[process.argv[2] || 'ponto2'];
+if (!ALVO) { console.log('❌ alvo desconhecido: ' + process.argv[2]); process.exit(1); }
+console.log('▶ regra de ' + ALVO.arquivo);
+const SRC = fs.readFileSync(path.join(__dirname, '..', ALVO.arquivo), 'utf8');
 
 // Recorta a seção da regra. Os marcadores são os cabeçalhos de seção do próprio
 // arquivo — se alguém renomear a seção, o teste falha alto em vez de testar nada.
 const INI = '// ─── O QUE ESTA PESSOA REGISTRA AGORA';
-const FIM = '// ─── CONFIRMAÇÃO';
+const FIM = ALVO.fim;
 const i = SRC.indexOf(INI), f = SRC.indexOf(FIM);
 if (i < 0 || f < 0 || f < i) {
-  console.log('❌ não achei a seção da regra em ponto2/index.html — o teste não testou nada');
+  console.log('❌ não achei a seção da regra em ' + ALVO.arquivo + ' — o teste não testou nada');
   process.exit(1);
 }
 const REGRA = SRC.slice(i, f);
