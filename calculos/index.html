@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ponto · Cálculos</title>
+<!--
+  Ponto · Cálculos — página HTML autônoma.
+
+  Lê o CSV PUBLICADO da aba "Registros" da planilha escolhida (rádio no topo),
+  calcula no navegador com a MESMA regra do move_calcula.gs e mostra a tabela
+  do mês (com download em XLSX). Depois, consulta por funcionário num período.
+
+  Não usa Apps Script e não grava nada na planilha.
+
+  COMO ABRIR: NÃO por clique duplo (file://) — o Google recusa leitura de
+  página aberta do disco. No PC, use o abrir.bat ao lado (sobe um servidor
+  local e abre o navegador). No celular, a página hospedada.
+
+  REQUISITO (uma vez por planilha): Arquivo → Compartilhar → Publicar na web →
+  aba "Registros" → CSV → Publicar. O link gerado vai em PONTOS.csv abaixo.
+  O Google republica em até 5 minutos após cada alteração na planilha.
+-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root { --verde: #2e7d32; --verde-escuro: #1b5e20; --cinza: #f3f4f1; --borda: #d7d9d4; --texto: #1f2a1f; --vermelho: #c62828; --ambar: #ef6c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--cinza); color: var(--texto); font-size: 16px; }
+  header { background: var(--verde-escuro); color: #fff; padding: 14px 16px; }
+  header h1 { margin: 0; font-size: 1.15rem; }
+  header small { opacity: .8; font-size: .78rem; display: block; margin-top: 3px; }
+  main { padding: 12px 12px 40px; max-width: 1100px; margin: 0 auto; }
+  .card { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 1rem; color: var(--verde-escuro); }
+  label { display: block; font-size: .85rem; margin: 8px 0 4px; }
+  input, select { width: 100%; padding: 10px; font-size: 1rem; border: 1px solid var(--borda); border-radius: 8px; background: #fff; }
+  .linha { display: flex; gap: 10px; flex-wrap: wrap; }
+  .linha > div { flex: 1 1 140px; min-width: 0; }
+  .radios { display: flex; gap: 8px; flex-wrap: wrap; }
+  .radios label { flex: 1; margin: 0; padding: 10px; border: 2px solid var(--borda); border-radius: 8px; text-align: center; cursor: pointer; font-size: .95rem; }
+  .radios input { display: none; }
+  .radios label:has(input:checked) { border-color: var(--verde); background: #e8f5e9; font-weight: 700; }
+  button { padding: 12px 16px; font-size: 1rem; font-weight: 600; color: #fff; background: var(--verde); border: 0; border-radius: 8px; cursor: pointer; }
+  button.sec { background: #fff; color: var(--verde-escuro); border: 2px solid var(--verde); }
+  button:disabled { opacity: .55; cursor: wait; }
+  .botoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .botoes button { flex: 1 1 160px; }
+  .msg { margin-top: 12px; padding: 10px; border-radius: 8px; background: #f1f8e9; font-size: .92rem; white-space: pre-wrap; display: none; }
+  .msg.erro { background: #fdecea; color: var(--vermelho); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  .chip { flex: 1 1 110px; background: var(--cinza); border-radius: 8px; padding: 8px 10px; }
+  .chip b { display: block; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+  .chip small { font-size: .75rem; color: #555; }
+  .chip.falta b { color: var(--vermelho); }
+  .tabela { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-top: 12px; }
+  table { border-collapse: collapse; width: 100%; font-size: .84rem; white-space: nowrap; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--borda); text-align: left; }
+  th { background: var(--cinza); position: sticky; top: 0; }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.falta td { background: #fdecea; color: var(--vermelho); }
+  tr.aviso td { background: #fff3e0; }
+  tr.folga td { color: #888; }
+  tr.nome-novo td { border-top: 2px solid #bbb; }
+  #status { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #333; color: #fff; padding: 10px 16px; border-radius: 20px; font-size: .9rem; display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ponto · Cálculos</h1>
+  <small id="sub"></small>
+</header>
+<main>
+  <div class="card">
+    <h2>Qual planilha</h2>
+    <div class="radios" id="pontos"></div>
+  </div>
+
+  <div class="card">
+    <h2>1. Cálculo do mês</h2>
+    <label for="mes">Mês de referência</label>
+    <input type="month" id="mes">
+    <div class="botoes">
+      <button id="btMes">Carregar mês</button>
+      <button id="btMesXlsx" class="sec" disabled>Baixar XLSX</button>
+      <button id="btMesJanela" class="sec" disabled>Abrir em nova janela</button>
+    </div>
+    <div class="msg" id="msgMes"></div>
+    <div id="outMes"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Consulta por funcionário</h2>
+    <label for="func">Funcionário</label>
+    <select id="func"><option value="">— carregue um mês primeiro, ou digite abaixo —</option></select>
+    <input type="text" id="funcTexto" placeholder="ou digite o nome como está na planilha" style="margin-top:6px">
+    <div class="linha">
+      <div><label for="ini">De</label><input type="date" id="ini"></div>
+      <div><label for="fim">Até</label><input type="date" id="fim"></div>
+    </div>
+    <div class="botoes">
+      <button id="btCons">Consultar</button>
+      <button id="btConsXlsx" class="sec" disabled>Baixar XLSX</button>
+      <button id="btConsJanela" class="sec" disabled>Abrir em nova janela</button>
+    </div>
+    <div class="msg" id="msgCons"></div>
+    <div id="outCons"></div>
+  </div>
+</main>
+<div id="status"></div>
+
+<script>
+// ═══ CONFIGURAÇÃO ═══════════════════════════════════════════════════════════
+const PONTOS = {
+  func: {
+    rotulo: 'Celular pessoal',   // ponto_entrada_saida_celular_func
+    csv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vSMnPk9IrbEXcxCn46r6B2Am5zSsN3jTADLYjTklja5P7H6QchVrfQdrwSkDIDy-ObjOJ4MzAorHe6t/pub?gid=1218524936&single=true&output=csv',
+    // Meses já movidos pelo move_calcula.gs para abas MMAAAA_registros: para a
+    // consulta enxergá-los, publique a aba também e ponha o link aqui.
+    arquivos: { /* '082026': 'https://docs.google.com/.../pub?gid=...&single=true&output=csv' */ }
+  },
+  oficina: {
+    rotulo: 'Oficina',           // Ponto_oficina
+    csv: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRhkOzSw408UWlXx6c3BXG-iCfB-HBxzYQHXkW4Ooz3GkLVPBrwMy-Rve3_xnInUt_OtHVnxBZasvbT/pub?gid=425328863&single=true&output=csv',
+    arquivos: {}
+  }
+};
+const JORNADA_H     = 8;                  // acima disso é 50% (dias que não são domingo)
+const NOTURNO       = [[0, 5], [21, 29]]; // 21h–05h, como no move_calcula.gs
+const DIAS_TRABALHO = [1, 2, 3, 4, 5, 6]; // seg…sáb contam falta; domingo não
+// Feriados (dd/mm/aaaa) — não contam falta. Calendário 2026 de Unaí.
+const FERIADOS = ['01/01/2026','15/01/2026','03/04/2026','20/04/2026','21/04/2026','01/05/2026',
+  '04/06/2026','13/06/2026','07/09/2026','12/10/2026','30/10/2026','02/11/2026','15/11/2026',
+  '20/11/2026','08/12/2026','25/12/2026','31/12/2026'];
+
+// ═══ UTILITÁRIOS ═══════════════════════════════════════════════════════════
+const $ = id => document.getElementById(id);
+const dd = n => ('0' + n).slice(-2);
+const DIAS_SEMANA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+// A mesma pessoa aparece com grafia diferente ("ferreira"/"Ferreira"): tudo
+// que agrupa por nome usa esta chave e mostra a primeira grafia encontrada.
+const nomeChave = n => n.toLowerCase().replace(/\s+/g, ' ').trim();
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+function status(m) { const s = $('status'); s.textContent = m; s.style.display = m ? 'block' : 'none'; }
+function msg(el, texto, erro) { el.className = 'msg' + (erro ? ' erro' : ''); el.textContent = texto; el.style.display = texto ? 'block' : 'none'; }
+function pontoAtual() { const r = document.querySelector('input[name=ponto]:checked'); return r ? r.value : Object.keys(PONTOS)[0]; }
+
+// 'yyyy-mm-dd' é a chave interna (ordena como texto); 'dd/mm/aaaa' é o que aparece.
+function chaveDia(y, m, d) { return y + '-' + dd(m) + '-' + dd(d); }
+function dataBr(k) { return k.substring(8, 10) + '/' + k.substring(5, 7) + '/' + k.substring(0, 4); }
+function dataObj(k) { return new Date(+k.substring(0, 4), +k.substring(5, 7) - 1, +k.substring(8, 10)); }
+function somaDia(k) { const d = dataObj(k); d.setDate(d.getDate() + 1); return chaveDia(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+function hojeChave() { const d = new Date(); return chaveDia(d.getFullYear(), d.getMonth() + 1, d.getDate()); }
+
+function normData(s) {
+  s = String(s || '').trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return chaveDia(+m[3], +m[2], +m[1]);
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);          if (m) return chaveDia(+m[1], +m[2], +m[3]);
+  return '';
+}
+function normHora(s) {
+  const m = String(s || '').trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  return m ? dd(m[1]) + ':' + m[2] + ':' + (m[3] || '00') : '';
+}
+
+// ═══ LEITURA DO CSV PUBLICADO ══════════════════════════════════════════════
+const cache = {};   // url → registros
+
+// CSV com aspas (o Sheets grava "-16,387965" entre aspas), vírgula e quebras.
+function parseCsv(texto) {
+  const linhas = [], atual = []; let campo = '', aspas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (aspas) {
+      if (c === '"') { if (texto[i + 1] === '"') { campo += '"'; i++; } else aspas = false; }
+      else campo += c;
+    } else if (c === '"') aspas = true;
+    else if (c === ',') { atual.push(campo); campo = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && texto[i + 1] === '\n') i++;
+      atual.push(campo); campo = ''; linhas.push(atual.splice(0));
+    } else campo += c;
+  }
+  if (campo !== '' || atual.length) { atual.push(campo); linhas.push(atual.splice(0)); }
+  return linhas;
+}
+
+async function lerCsv(url) {
+  if (cache[url]) return cache[url];
+  let resp;
+  try { resp = await fetch(url + '&_=' + Date.now(), { cache: 'no-store' }); }
+  catch (e) {
+    if (location.protocol === 'file:') throw new Error('Página aberta do disco (file://): o Google recusa a leitura. Abra pelo abrir.bat ou pela versão hospedada.');
+    throw new Error('Não consegui ler a planilha (sem internet, ou o link publicado mudou): ' + e.message);
+  }
+  if (!resp.ok) throw new Error('Planilha respondeu ' + resp.status + ' — confira se a aba continua publicada na web.');
+  const linhas = parseCsv(await resp.text());
+  if (!linhas.length) throw new Error('CSV vazio.');
+  const cab = linhas[0].map(c => c.trim());
+  const iNome = cab.indexOf('Nome'), iData = cab.indexOf('Data'), iHora = cab.indexOf('Hora'), iTipo = cab.indexOf('Tipo');
+  if (iNome < 0 || iData < 0 || iHora < 0) throw new Error('O CSV não tem as colunas Nome, Data e Hora. Cabeçalho: ' + cab.join(', '));
+  const regs = [];
+  for (let r = 1; r < linhas.length; r++) {
+    const l = linhas[r];
+    const nome = (l[iNome] || '').trim(), dia = normData(l[iData]), hora = normHora(l[iHora]);
+    if (!nome || !dia || !hora) continue;
+    regs.push({ nome, dia, hora, tipo: iTipo >= 0 ? (l[iTipo] || '') : '' });
+  }
+  return (cache[url] = regs);
+}
+
+// Registros + abas MMAAAA_registros publicadas (PONTOS[x].arquivos) dos meses
+// pedidos. Marcação repetida entra uma vez.
+async function carregarRegistros(pontoId, meses) {
+  const p = PONTOS[pontoId];
+  const todos = (await lerCsv(p.csv)).slice();
+  for (const m of meses) {
+    const url = (p.arquivos || {})[m.substring(5, 7) + m.substring(0, 4)];
+    if (url) todos.push(...await lerCsv(url));
+  }
+  const vistos = {};
+  return todos.filter(r => { const k = nomeChave(r.nome) + '|' + r.dia + '|' + r.hora; if (vistos[k]) return false; vistos[k] = true; return true; });
+}
+
+// ═══ CÁLCULO — mesma regra do move_calcula.gs ══════════════════════════════
+function parseTime(h) { const p = h.split(':'); return (+p[0] || 0) + (+p[1] || 0) / 60 + (+p[2] || 0) / 3600; }
+function overlap(a1, b1, a2, b2) { return Math.max(0, Math.min(b1, b2) - Math.max(a1, a2)); }
+function calcShift(ent, sai) {
+  const e = parseTime(ent); let s = parseTime(sai);
+  if (s < e) s += 24;                                  // virou a noite
+  let noturno = 0; NOTURNO.forEach(f => { noturno += overlap(e, s, f[0], f[1]); });
+  return { total: s - e, noturno };
+}
+function hhmm(dec) {
+  if (!(dec > 0)) return '00:00';
+  let h = Math.floor(dec), m = Math.round((dec - h) * 60);
+  if (m === 60) { h++; m = 0; }
+  return dd(h) + ':' + dd(m);
+}
+const hm = h => h.substring(0, 5);
+
+// Agrupa por pessoa|dia, pareia as batidas na ordem do dia (1ª–2ª, 3ª–4ª, 5ª–6ª).
+// Devolve uma linha por pessoa/dia, ordenada por nome e data.
+function calcularDias(registros) {
+  const grupos = {};
+  registros.forEach(r => {
+    const k = nomeChave(r.nome) + '|' + r.dia;
+    (grupos[k] = grupos[k] || { nome: r.nome, dia: r.dia, batidas: [] }).batidas.push(r.hora);
+  });
+  return Object.values(grupos)
+    .sort((a, b) => a.nome.localeCompare(b.nome) || a.dia.localeCompare(b.dia))
+    .map(g => {
+      g.batidas.sort();
+      // Toque duplo (mesma pessoa, < 2 min da batida anterior) casaria consigo
+      // mesmo e engoliria o turno seguinte. Fica só a primeira.
+      const obs = [];
+      const limpas = g.batidas.filter((h, i) => {
+        if (i && parseTime(h) - parseTime(g.batidas[i - 1]) < 2 / 60) { obs.push('batida repetida ' + hm(h) + ' ignorada'); return false; }
+        return true;
+      });
+      g.batidas = limpas;
+      const pares = [];
+      let total = 0, noturno = 0;
+      for (let i = 0; i < 3; i++) {
+        const ent = g.batidas[2 * i], sai = g.batidas[2 * i + 1];
+        pares.push(ent ? hm(ent) : '', sai ? hm(sai) : '');
+        if (ent && sai) { const c = calcShift(ent, sai); total += c.total; noturno += c.noturno; }
+      }
+      const domingo = dataObj(g.dia).getDay() === 0;
+      const extra50 = (!domingo && total > JORNADA_H) ? total - JORNADA_H : 0;
+      const extra100 = domingo ? total : 0;
+      if (g.batidas.length % 2) obs.push('marcação sem par (' + g.batidas.length + ' batidas)');
+      if (g.batidas.length > 6) obs.push('mais de 6 batidas — excedentes ignoradas');
+      return { nome: g.nome, dia: g.dia, pares, total, extra50, extra100, noturno, obs: obs.join('; ') };
+    });
+}
+
+const CABECALHO = ['Nome', 'Data', 'Entrada_1', 'Saida_1', 'Entrada_2', 'Saida_2', 'Entrada_3', 'Saida_3',
+                   'Total_de_horas', 'Horas_extras_50%', 'Horas_extras_100%', 'Adicional_noturno_20%', 'Obs'];
+function linhaArray(l) {
+  return [l.nome, dataBr(l.dia), ...l.pares, hhmm(l.total), hhmm(l.extra50), hhmm(l.extra100), hhmm(l.noturno), l.obs];
+}
+
+// ═══ SAÍDAS: tabela, XLSX, janela ══════════════════════════════════════════
+function tabelaHtml(cab, linhas, classes) {
+  const th = cab.map(c => '<th>' + esc(c) + '</th>').join('');
+  const tr = linhas.map((l, i) => '<tr class="' + (classes ? classes(l, i) : '') + '">' +
+    l.map((v, j) => '<td' + (j >= 2 && j <= 11 && cab === CABECALHO ? ' class="n"' : '') + '>' + esc(v) + '</td>').join('') + '</tr>').join('');
+  return '<div class="tabela"><table><thead><tr>' + th + '</tr></thead><tbody>' + tr + '</tbody></table></div>';
+}
+function baixarXlsx(nomeAba, cab, linhas, arquivo) {
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([cab, ...linhas]);
+  ws['!cols'] = cab.map((c, i) => ({ wch: i === 0 ? 28 : i === cab.length - 1 ? 40 : 12 }));
+  XLSX.utils.book_append_sheet(wb, ws, nomeAba.substring(0, 31));
+  XLSX.writeFile(wb, arquivo);
+}
+function abrirJanela(titulo, html) {
+  const w = window.open('', '_blank');
+  if (!w) return alert('O navegador bloqueou a janela. Permita pop-ups para esta página.');
+  w.document.write('<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>' + esc(titulo) + '</title><style>' +
+    'body{font-family:system-ui,sans-serif;padding:16px;font-size:13px}table{border-collapse:collapse;width:100%}' +
+    'th,td{border:1px solid #ccc;padding:4px 6px;text-align:left;white-space:nowrap}th{background:#eee}' +
+    'td.n{text-align:right}tr.falta td{background:#fdecea;color:#c62828}tr.aviso td{background:#fff3e0}tr.folga td{color:#888}' +
+    'button{padding:8px 14px;font-size:14px}@media print{button{display:none}}</style></head><body>' +
+    '<button onclick="print()">Imprimir</button><h2>' + esc(titulo) + '</h2>' + html + '</body></html>');
+  w.document.close();
+}
+
+// ═══ 1. MÊS ═════════════════════════════════════════════════════════════════
+let mesAtual = null;   // { ref:'092026', linhas:[...] }
+
+async function carregarMes() {
+  const v = $('mes').value;              // 'yyyy-mm'
+  if (!v) return msg($('msgMes'), 'Informe o mês.', true);
+  const bt = $('btMes'); bt.disabled = true; status('Lendo a planilha…'); msg($('msgMes'), '');
+  $('outMes').innerHTML = ''; $('btMesXlsx').disabled = $('btMesJanela').disabled = true; mesAtual = null;
+  try {
+    const regs = (await carregarRegistros(pontoAtual(), [v])).filter(r => r.dia.substring(0, 7) === v);
+    preencherFuncionarios(regs);
+    if (!regs.length) return msg($('msgMes'), 'Sem registros em ' + v.substring(5) + '/' + v.substring(0, 4) + '.', true);
+    const linhas = calcularDias(regs);
+    mesAtual = { ref: v.substring(5) + v.substring(0, 4), linhas };
+    const pessoas = new Set(linhas.map(l => nomeChave(l.nome))).size;
+    const avisos = linhas.filter(l => l.obs).length;
+    msg($('msgMes'), pessoas + ' funcionário(s), ' + linhas.length + ' dia(s), ' + regs.length + ' marcações' + (avisos ? ' — ' + avisos + ' dia(s) com marcação sem par (em laranja).' : '.'));
+    $('outMes').innerHTML = tabelaHtml(CABECALHO, linhas.map(linhaArray),
+      (l, i) => (l[12] ? 'aviso ' : '') + (i > 0 && nomeChave(linhas[i - 1].nome) !== nomeChave(linhas[i].nome) ? 'nome-novo' : ''));
+    $('btMesXlsx').disabled = $('btMesJanela').disabled = false;
+  } catch (e) { msg($('msgMes'), e.message, true); }
+  finally { bt.disabled = false; status(''); }
+}
+
+function preencherFuncionarios(regs) {
+  const porChave = {}; regs.forEach(r => { porChave[nomeChave(r.nome)] = porChave[nomeChave(r.nome)] || r.nome; });
+  const nomes = Object.values(porChave).sort((a, b) => a.localeCompare(b));
+  $('func').innerHTML = '<option value="">— escolha —</option>' + nomes.map(n => '<option value="' + esc(n) + '">' + esc(n) + '</option>').join('');
+}
+
+$('btMes').addEventListener('click', carregarMes);
+$('btMesXlsx').addEventListener('click', () => mesAtual &&
+  baixarXlsx(mesAtual.ref + '_calculos', CABECALHO, mesAtual.linhas.map(linhaArray), 'ponto_' + pontoAtual() + '_' + mesAtual.ref + '_calculos.xlsx'));
+$('btMesJanela').addEventListener('click', () => mesAtual &&
+  abrirJanela(PONTOS[pontoAtual()].rotulo + ' — ' + mesAtual.ref.substring(0, 2) + '/' + mesAtual.ref.substring(2), $('outMes').innerHTML));
+
+// ═══ 2. CONSULTA POR FUNCIONÁRIO ═══════════════════════════════════════════
+const CAB_CONS = ['Data', 'Dia', 'Situação', 'Entrada_1', 'Saida_1', 'Entrada_2', 'Saida_2', 'Entrada_3', 'Saida_3',
+                  'Total_de_horas', 'Horas_extras_50%', 'Horas_extras_100%', 'Adicional_noturno_20%', 'Obs'];
+let consAtual = null;
+
+async function consultar() {
+  const nome = $('funcTexto').value.trim() || $('func').value;
+  const ini = $('ini').value, fim = $('fim').value;
+  if (!nome) return msg($('msgCons'), 'Escolha ou digite o funcionário.', true);
+  if (!ini || !fim) return msg($('msgCons'), 'Informe as duas datas.', true);
+  if (ini > fim) return msg($('msgCons'), 'Data inicial depois da final.', true);
+  if ((dataObj(fim) - dataObj(ini)) / 864e5 > 366) return msg($('msgCons'), 'Período maior que um ano.', true);
+
+  const bt = $('btCons'); bt.disabled = true; status('Lendo a planilha…'); msg($('msgCons'), '');
+  $('outCons').innerHTML = ''; $('btConsXlsx').disabled = $('btConsJanela').disabled = true; consAtual = null;
+  try {
+    const meses = [];
+    for (let m = ini.substring(0, 7); m <= fim.substring(0, 7); ) { meses.push(m); const d = new Date(+m.substring(0, 4), +m.substring(5, 7), 1); m = d.getFullYear() + '-' + dd(d.getMonth() + 1); }
+    const todos = await carregarRegistros(pontoAtual(), meses);
+    const daPessoa = todos.filter(r => nomeChave(r.nome) === nomeChave(nome));
+    if (!daPessoa.length) return msg($('msgCons'), 'Nenhum registro de "' + nome + '" na planilha (o nome precisa ser igual ao da planilha).', true);
+    const primeiro = daPessoa.map(r => r.dia).sort()[0];   // antes disso a pessoa não estava no quadro
+    const porDia = {}; calcularDias(daPessoa.filter(r => r.dia >= ini && r.dia <= fim)).forEach(l => { porDia[l.dia] = l; });
+
+    const linhas = [], classes = [];
+    const tot = { trab: 0, faltas: 0, total: 0, e50: 0, e100: 0, not: 0 };
+    for (let dia = ini; dia <= fim; dia = somaDia(dia)) {
+      const ds = dataObj(dia).getDay(), feriado = FERIADOS.includes(dataBr(dia));
+      const l = porDia[dia];
+      let sit, cls = '';
+      if (l) { sit = 'trabalhado'; tot.trab++; if (l.obs) cls = 'aviso'; }
+      else if (feriado) { sit = 'feriado'; cls = 'folga'; }
+      else if (!DIAS_TRABALHO.includes(ds)) { sit = ds === 0 ? 'domingo' : 'folga'; cls = 'folga'; }
+      else if (dia < primeiro) { sit = 'antes do 1º registro'; cls = 'folga'; }
+      else { sit = 'FALTA'; cls = 'falta'; tot.faltas++; }
+      if (l) { tot.total += l.total; tot.e50 += l.extra50; tot.e100 += l.extra100; tot.not += l.noturno; }
+      linhas.push([dataBr(dia), DIAS_SEMANA[ds], sit, ...(l ? l.pares : ['', '', '', '', '', '']),
+        l ? hhmm(l.total) : '', l ? hhmm(l.extra50) : '', l ? hhmm(l.extra100) : '', l ? hhmm(l.noturno) : '', l ? l.obs : (feriado ? 'feriado' : '')]);
+      classes.push(cls);
+    }
+    linhas.push(['TOTAL', '', tot.trab + ' dia(s) · ' + tot.faltas + ' falta(s)', '', '', '', '', '', '', hhmm(tot.total), hhmm(tot.e50), hhmm(tot.e100), hhmm(tot.not), '']);
+    classes.push('');
+
+    consAtual = { nome, ini, fim, linhas };
+    msg($('msgCons'), nome + ' — ' + dataBr(ini) + ' a ' + dataBr(fim) + ' · primeiro registro na planilha: ' + dataBr(primeiro));
+    $('outCons').innerHTML =
+      '<div class="chips">' +
+      '<div class="chip"><small>Dias trabalhados</small><b>' + tot.trab + '</b></div>' +
+      '<div class="chip falta"><small>Faltas</small><b>' + tot.faltas + '</b></div>' +
+      '<div class="chip"><small>Total de horas</small><b>' + hhmm(tot.total) + '</b></div>' +
+      '<div class="chip"><small>Extras 50%</small><b>' + hhmm(tot.e50) + '</b></div>' +
+      '<div class="chip"><small>Extras 100%</small><b>' + hhmm(tot.e100) + '</b></div>' +
+      '<div class="chip"><small>Noturno 20%</small><b>' + hhmm(tot.not) + '</b></div></div>' +
+      tabelaHtml(CAB_CONS, linhas, (l, i) => classes[i]);
+    $('btConsXlsx').disabled = $('btConsJanela').disabled = false;
+  } catch (e) { msg($('msgCons'), e.message, true); }
+  finally { bt.disabled = false; status(''); }
+}
+
+$('btCons').addEventListener('click', consultar);
+$('btConsXlsx').addEventListener('click', () => consAtual &&
+  baixarXlsx(consAtual.nome, CAB_CONS, consAtual.linhas, 'ponto_' + consAtual.nome.replace(/[^\w]+/g, '_') + '_' + consAtual.ini + '_' + consAtual.fim + '.xlsx'));
+$('btConsJanela').addEventListener('click', () => consAtual &&
+  abrirJanela(consAtual.nome + ' — ' + dataBr(consAtual.ini) + ' a ' + dataBr(consAtual.fim), $('outCons').innerHTML));
+$('func').addEventListener('change', () => { $('funcTexto').value = ''; });
+
+// ═══ INÍCIO ═════════════════════════════════════════════════════════════════
+$('pontos').innerHTML = Object.keys(PONTOS).map((k, i) =>
+  '<label><input type="radio" name="ponto" value="' + k + '"' + (i === 0 ? ' checked' : '') + '><span>' + esc(PONTOS[k].rotulo) + '</span></label>').join('');
+document.querySelectorAll('input[name=ponto]').forEach(r => r.addEventListener('change', () => {
+  mesAtual = consAtual = null; $('outMes').innerHTML = $('outCons').innerHTML = '';
+  $('btMesXlsx').disabled = $('btMesJanela').disabled = $('btConsXlsx').disabled = $('btConsJanela').disabled = true;
+  msg($('msgMes'), ''); msg($('msgCons'), '');
+}));
+const h = hojeChave();
+$('mes').value = h.substring(0, 7); $('ini').value = h.substring(0, 8) + '01'; $('fim').value = h;
+$('sub').textContent = location.protocol === 'file:'
+  ? 'aberta do disco — a leitura NÃO vai funcionar; abra pelo abrir.bat'
+  : 'lê o CSV publicado da planilha · calcula no navegador · nada é gravado';
+</script>
+</body>
+</html>
