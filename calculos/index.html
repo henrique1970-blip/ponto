@@ -125,9 +125,11 @@ const PONTOS = {
   }
 };
 const JORNADA_H     = 8;                  // acima disso é 50% (dias que não são domingo)
-const NOTURNO       = [[0, 5], [21, 29]]; // 21h–05h, como no move_calcula.gs
+const NOTURNO       = [[0, 5], [21, 29]]; // 21h–05h, como no move_calcula.gs (CLT: 22h–05h)
+const PAUSA_H       = 4;                  // volta até 4 h depois da saída = mesmo dia de trabalho
+const JORNADA_MAX_H = 16;                 // par mais longo que isso é entrada esquecida (mesmo limite do app)
 const DIAS_TRABALHO = [1, 2, 3, 4, 5, 6]; // seg…sáb contam falta; domingo não
-// Feriados (dd/mm/aaaa) — não contam falta. Calendário 2026 de Unaí.
+// Feriados (dd/mm/aaaa) — não contam falta; trabalho neles é 100%, como domingo. Calendário 2026 de Unaí.
 const FERIADOS = ['01/01/2026','15/01/2026','03/04/2026','20/04/2026','21/04/2026','01/05/2026',
   '04/06/2026','13/06/2026','07/09/2026','12/10/2026','30/10/2026','02/11/2026','15/11/2026',
   '20/11/2026','08/12/2026','25/12/2026','31/12/2026'];
@@ -224,57 +226,103 @@ async function carregarRegistros(pontoId, meses) {
   return todos.filter(r => { const k = nomeChave(r.nome) + '|' + r.dia + '|' + r.hora; if (vistos[k]) return false; vistos[k] = true; return true; });
 }
 
-// ═══ CÁLCULO — mesma regra do move_calcula.gs ══════════════════════════════
-function parseTime(h) { const p = h.split(':'); return (+p[0] || 0) + (+p[1] || 0) / 60 + (+p[2] || 0) / 3600; }
-function overlap(a1, b1, a2, b2) { return Math.max(0, Math.min(b1, b2) - Math.max(a1, a2)); }
-function calcShift(ent, sai) {
-  const e = parseTime(ent); let s = parseTime(sai);
-  if (s < e) s += 24;                                  // virou a noite
-  let noturno = 0; NOTURNO.forEach(f => { noturno += overlap(e, s, f[0], f[1]); });
-  return { total: s - e, noturno };
-}
+// ═══ CÁLCULO ═══════════════════════════════════════════════════════════════
+// Regras do move_calcula.gs (domingo 100%, acima da jornada 50%, noturno
+// 21h–05h) com um pareamento diferente: pela coluna Tipo, em ordem
+// cronológica, ATRAVESSANDO o dia civil. O script original pareava pela ordem
+// das batidas dentro do dia, o que quebra no turno da noite (a saída das 03:55
+// virava "entrada" do dia seguinte), na entrada dupla e no corte de meia-noite.
 function hhmm(dec) {
   if (!(dec > 0)) return '00:00';
   let h = Math.floor(dec), m = Math.round((dec - h) * 60);
   if (m === 60) { h++; m = 0; }
-  return dd(h) + ':' + dd(m);
+  return String(h).padStart(2, '0') + ':' + dd(m);   // total do mês passa de 99h
 }
 const hm = h => h.substring(0, 5);
+const tsDe = r => dataObj(r.dia).getTime() + (+r.hora.substring(0, 2) * 3600 + +r.hora.substring(3, 5) * 60 + +r.hora.substring(6, 8)) * 1000;
+const tipoDe = r => { const c = (r.tipo || '').trim().charAt(0).toLowerCase(); return c === 'e' ? 'E' : c === 's' ? 'S' : ''; };
 
-// Agrupa por pessoa|dia, pareia as batidas na ordem do dia (1ª–2ª, 3ª–4ª, 5ª–6ª).
-// Devolve uma linha por pessoa/dia, ordenada por nome e data.
+// Horas totais e noturnas de uma jornada, dado o instante de entrada e o de
+// saída. Faixa noturna medida em horas desde 0h do dia da entrada, por isso a
+// segunda faixa vai até 29 (= 05:00 do dia seguinte).
+function calcJornada(tsIni, tsFim) {
+  const total = (tsFim - tsIni) / 36e5;
+  const d = new Date(tsIni), e = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600, s = e + total;
+  let noturno = 0; NOTURNO.forEach(f => { noturno += Math.max(0, Math.min(s, f[1]) - Math.max(e, f[0])); });
+  return { total, noturno };
+}
+
+// Uma linha por pessoa/dia de trabalho, ordenada por nome e data.
+// "Dia de trabalho" é o dia da entrada; jornada que começa até PAUSA_H depois
+// da saída anterior continua o mesmo dia (almoço, corte de meia-noite).
 function calcularDias(registros) {
-  const grupos = {};
-  registros.forEach(r => {
-    const k = nomeChave(r.nome) + '|' + r.dia;
-    (grupos[k] = grupos[k] || { nome: r.nome, dia: r.dia, batidas: [] }).batidas.push(r.hora);
-  });
-  return Object.values(grupos)
-    .sort((a, b) => a.nome.localeCompare(b.nome) || a.dia.localeCompare(b.dia))
-    .map(g => {
-      g.batidas.sort();
-      // Toque duplo (mesma pessoa, < 2 min da batida anterior) casaria consigo
-      // mesmo e engoliria o turno seguinte. Fica só a primeira.
-      const obs = [];
-      const limpas = g.batidas.filter((h, i) => {
-        if (i && parseTime(h) - parseTime(g.batidas[i - 1]) < 2 / 60) { obs.push('batida repetida ' + hm(h) + ' ignorada'); return false; }
-        return true;
-      });
-      g.batidas = limpas;
-      const pares = [];
-      let total = 0, noturno = 0;
-      for (let i = 0; i < 3; i++) {
-        const ent = g.batidas[2 * i], sai = g.batidas[2 * i + 1];
-        pares.push(ent ? hm(ent) : '', sai ? hm(sai) : '');
-        if (ent && sai) { const c = calcShift(ent, sai); total += c.total; noturno += c.noturno; }
-      }
-      const domingo = dataObj(g.dia).getDay() === 0;
-      const extra50 = (!domingo && total > JORNADA_H) ? total - JORNADA_H : 0;
-      const extra100 = domingo ? total : 0;
-      if (g.batidas.length % 2) obs.push('marcação sem par (' + g.batidas.length + ' batidas)');
-      if (g.batidas.length > 6) obs.push('mais de 6 batidas — excedentes ignoradas');
-      return { nome: g.nome, dia: g.dia, pares, total, extra50, extra100, noturno, obs: obs.join('; ') };
+  const porPessoa = {};
+  registros.forEach(r => { (porPessoa[nomeChave(r.nome)] = porPessoa[nomeChave(r.nome)] || []).push(r); });
+  const linhas = [];
+
+  Object.keys(porPessoa).forEach(k => {
+    const regs = porPessoa[k].map(r => ({ nome: r.nome, dia: r.dia, hora: r.hora, ts: tsDe(r), tipo: tipoDe(r) }))
+      .sort((a, b) => a.ts - b.ts);
+    const dias = {};   // dia de trabalho → { jornadas, obs }
+    const diaDe = d => (dias[d] = dias[d] || { nome: regs[0].nome, dia: d, jornadas: [], obs: [] });
+
+    // Toque duplo: batida a menos de 2 min da anterior, seja de que tipo for,
+    // é a mesma batida. Sem isso "E12:12 S12:12" fecharia uma jornada de zero
+    // minutos e deixaria a saída real das 18:02 sem par.
+    const limpos = [];
+    regs.forEach(r => {
+      const ant = limpos[limpos.length - 1];
+      if (ant && r.ts - ant.ts < 2 * 60e3) diaDe(r.dia).obs.push('batida repetida ' + hm(r.hora) + ' ignorada');
+      else limpos.push(r);
     });
+
+    // Planilha sem coluna Tipo: alterna dentro do dia, como o script original.
+    if (limpos.some(r => !r.tipo)) {
+      let dAnt = '', n = 0;
+      limpos.forEach(r => { if (r.dia !== dAnt) { dAnt = r.dia; n = 0; } r.tipo = n++ % 2 ? 'S' : 'E'; });
+    }
+
+    let aberta = null, ultima = null;   // entrada em aberto; última jornada fechada
+    limpos.forEach(r => {
+      if (r.tipo === 'E') {
+        if (aberta) diaDe(aberta.dia).obs.push('entrada ' + hm(aberta.hora) + ' sem saída');
+        aberta = r;
+        return;
+      }
+      if (!aberta) { diaDe(r.dia).obs.push('saída ' + hm(r.hora) + ' sem entrada'); return; }
+      if (r.ts - aberta.ts > JORNADA_MAX_H * 36e5) {
+        // Entrada esquecida ontem e saída de hoje: não é uma jornada de 17h.
+        diaDe(aberta.dia).obs.push('entrada ' + hm(aberta.hora) + ' sem saída');
+        diaDe(r.dia).obs.push('saída ' + hm(r.hora) + ' sem entrada');
+        aberta = null; return;
+      }
+      const c = calcJornada(aberta.ts, r.ts);
+      const continua = ultima && (aberta.ts - ultima.fimTs) <= PAUSA_H * 36e5;
+      const j = { ini: hm(aberta.hora), fim: hm(r.hora) + (r.dia !== aberta.dia ? '+' : ''), iniTs: aberta.ts, fimTs: r.ts,
+                  total: c.total, noturno: c.noturno, iniDia: aberta.dia, dia: continua ? ultima.dia : aberta.dia };
+      diaDe(j.dia).jornadas.push(j);
+      ultima = j; aberta = null;
+    });
+    if (aberta) diaDe(aberta.dia).obs.push('entrada ' + hm(aberta.hora) + ' sem saída');
+
+    Object.values(dias).forEach(d => {
+      const pares = []; let total = 0, noturno = 0;
+      d.jornadas.forEach((j, i) => {
+        total += j.total; noturno += j.noturno;
+        // "+" na saída: dia seguinte ao da entrada. "+" na entrada: jornada
+        // começou no dia seguinte ao da linha (continuação após o corte).
+        const ini = (j.iniDia !== d.dia ? '+' : '') + j.ini;
+        if (i < 3) pares.push(ini, j.fim); else d.obs.push('jornada ' + ini + '–' + j.fim + ' somada (4ª+)');
+      });
+      while (pares.length < 6) pares.push('');
+      if (total > JORNADA_MAX_H) d.obs.push('mais de ' + JORNADA_MAX_H + 'h no dia — conferir');
+      const cem = dataObj(d.dia).getDay() === 0 || FERIADOS.includes(dataBr(d.dia));
+      linhas.push({ nome: d.nome, dia: d.dia, pares, total, noturno,
+                    extra50: (!cem && total > JORNADA_H) ? total - JORNADA_H : 0, extra100: cem ? total : 0,
+                    obs: d.obs.join('; ') });
+    });
+  });
+  return linhas.sort((a, b) => a.nome.localeCompare(b.nome) || a.dia.localeCompare(b.dia));
 }
 
 const CABECALHO = ['Nome', 'Data', 'Entrada_1', 'Saida_1', 'Entrada_2', 'Saida_2', 'Entrada_3', 'Saida_3',
@@ -318,10 +366,13 @@ async function carregarMes() {
   const bt = $('btMes'); bt.disabled = true; status('Lendo a planilha…'); msg($('msgMes'), '');
   $('outMes').innerHTML = ''; $('btMesXlsx').disabled = $('btMesJanela').disabled = true; mesAtual = null;
   try {
-    const regs = (await carregarRegistros(pontoAtual(), [v])).filter(r => r.dia.substring(0, 7) === v);
+    // Calcula sobre tudo e só depois filtra pelo mês: a saída de 1º/10 às 03:55
+    // fecha a entrada de 30/09 às 23:05.
+    const todos = await carregarRegistros(pontoAtual(), [v]);
+    const linhas = calcularDias(todos).filter(l => l.dia.substring(0, 7) === v);
+    const regs = todos.filter(r => r.dia.substring(0, 7) === v);
     preencherFuncionarios(regs);
-    if (!regs.length) return msg($('msgMes'), 'Sem registros em ' + v.substring(5) + '/' + v.substring(0, 4) + '.', true);
-    const linhas = calcularDias(regs);
+    if (!linhas.length) return msg($('msgMes'), 'Sem registros em ' + v.substring(5) + '/' + v.substring(0, 4) + '.', true);
     mesAtual = { ref: v.substring(5) + v.substring(0, 4), linhas };
     const pessoas = new Set(linhas.map(l => nomeChave(l.nome))).size;
     const avisos = linhas.filter(l => l.obs).length;
@@ -367,7 +418,8 @@ async function consultar() {
     const daPessoa = todos.filter(r => nomeChave(r.nome) === nomeChave(nome));
     if (!daPessoa.length) return msg($('msgCons'), 'Nenhum registro de "' + nome + '" na planilha (o nome precisa ser igual ao da planilha).', true);
     const primeiro = daPessoa.map(r => r.dia).sort()[0];   // antes disso a pessoa não estava no quadro
-    const porDia = {}; calcularDias(daPessoa.filter(r => r.dia >= ini && r.dia <= fim)).forEach(l => { porDia[l.dia] = l; });
+    const porDia = {}; calcularDias(daPessoa).forEach(l => { if (l.dia >= ini && l.dia <= fim) porDia[l.dia] = l; });
+    const comMarcacao = new Set(daPessoa.map(r => r.dia));   // dia cuja madrugada foi somada ao anterior não é falta
 
     const linhas = [], classes = [];
     const tot = { trab: 0, faltas: 0, total: 0, e50: 0, e100: 0, not: 0 };
@@ -378,6 +430,7 @@ async function consultar() {
       if (l) { sit = 'trabalhado'; tot.trab++; if (l.obs) cls = 'aviso'; }
       else if (feriado) { sit = 'feriado'; cls = 'folga'; }
       else if (!DIAS_TRABALHO.includes(ds)) { sit = ds === 0 ? 'domingo' : 'folga'; cls = 'folga'; }
+      else if (comMarcacao.has(dia)) { sit = 'continuação do dia anterior'; cls = 'folga'; }
       else if (dia < primeiro) { sit = 'antes do 1º registro'; cls = 'folga'; }
       else { sit = 'FALTA'; cls = 'falta'; tot.faltas++; }
       if (l) { tot.total += l.total; tot.e50 += l.extra50; tot.e100 += l.extra100; tot.not += l.noturno; }
