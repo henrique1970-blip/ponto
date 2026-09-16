@@ -187,7 +187,10 @@ function parseCsv(texto) {
 async function lerCsv(url) {
   if (cache[url]) return cache[url];
   let resp;
-  try { resp = await fetch(url + '&_=' + Date.now(), { cache: 'no-store' }); }
+  // Sem parâmetro anti-cache na URL: no celular com o app instalado, o service
+  // worker (network-first) guarda toda resposta OK, e URL diferente a cada
+  // clique viraria uma entrada nova no cache para sempre. 'no-store' basta.
+  try { resp = await fetch(url, { cache: 'no-store' }); }
   catch (e) {
     if (location.protocol === 'file:') throw new Error('Página aberta do disco (file://): o Google recusa a leitura. Abra pelo abrir.bat ou pela versão hospedada.');
     throw new Error('Não consegui ler a planilha (sem internet, ou o link publicado mudou): ' + e.message);
