@@ -2,10 +2,10 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <!-- Título e ícone do atalho na tela inicial do iPhone (iOS ignora o manifest). -->
 <meta name="apple-mobile-web-app-title" content="Ponto">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -23,11 +23,16 @@
 html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:16px}
 
 /* ---- VIEWS ---- */
-.view{display:none;height:100vh;flex-direction:column}
+/* `100vh` é a tela COM as barras do navegador recolhidas: com a barra à vista,
+   o fim do layout (faixa do relógio + botão de registrar) cai fora da área
+   visível, e `overflow:hidden` impede rolar até lá. `100dvh` acompanha a barra;
+   `--app-h` é o plano B medido em JS, para quem não tem `dvh`. */
+.view{display:none;height:100vh;height:100dvh;flex-direction:column}
+html.h-medida .view{height:var(--app-h)}
 .view.active{display:flex}
 
 /* ---- HEADER ---- */
-.hdr{background:var(--blue);color:#fff;padding:10px 14px;display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:50px}
+.hdr{background:var(--blue);color:#fff;padding:calc(10px + env(safe-area-inset-top,0px)) 14px 10px;display:flex;align-items:center;gap:10px;flex-shrink:0;min-height:50px}
 .hdr h1{font-size:1rem;font-weight:700;flex:1;letter-spacing:.3px}
 .hdr-btn{background:rgba(255,255,255,.18);border:none;color:#fff;padding:6px 13px;border-radius:20px;font-size:.8rem;font-weight:600;cursor:pointer}
 .hdr-btn:active{background:rgba(255,255,255,.3)}
@@ -41,7 +46,7 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .sbar-right{margin-left:auto;font-weight:600;color:#B45309}
 
 /* ---- CAMERA AREA ---- */
-.cam-wrap{position:relative;flex:1;background:#0F172A;overflow:hidden;display:flex;align-items:center;justify-content:center}
+.cam-wrap{position:relative;flex:1;min-height:0;background:#0F172A;overflow:hidden;display:flex;align-items:center;justify-content:center}
 #video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 #overlay{position:absolute;top:0;left:0;width:100%;height:100%;transform:scaleX(-1);pointer-events:none}
 .face-ring{position:absolute;top:50%;left:50%;transform:translate(-50%,-52%);width:min(190px,58vw);height:min(190px,58vw);border-radius:50%;border:2.5px dashed rgba(255,255,255,.45);pointer-events:none;transition:border-color .3s}
@@ -50,7 +55,7 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .cam-msg{position:absolute;top:14px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,.6);color:#fff;padding:5px 14px;border-radius:12px;font-size:.78rem;white-space:nowrap;pointer-events:none}
 
 /* ---- PUNCH PANEL ---- */
-.punch-panel{background:#fff;padding:14px 16px;flex-shrink:0;box-shadow:0 -3px 10px rgba(0,0,0,.1)}
+.punch-panel{background:#fff;padding:14px 16px calc(14px + env(safe-area-inset-bottom,0px));flex-shrink:0;box-shadow:0 -3px 10px rgba(0,0,0,.1)}
 .punch-row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:11px}
 .clock{font-size:2rem;font-weight:800;letter-spacing:-1px;font-variant-numeric:tabular-nums;color:var(--text)}
 .date-txt{font-size:.78rem;color:var(--text2);text-align:right;line-height:1.5}
@@ -66,11 +71,11 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 .geo-warn.on{display:block}
 
 /* ---- TOAST ---- */
-#toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#1E293B;color:#fff;padding:10px 22px;border-radius:10px;font-size:.88rem;z-index:9999;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:90vw;text-align:center}
+#toast{position:fixed;bottom:calc(90px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);background:#1E293B;color:#fff;padding:10px 22px;border-radius:10px;font-size:.88rem;z-index:9999;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap;max-width:90vw;text-align:center}
 #toast.on{opacity:1}
 
 /* ---- ADMIN VIEW ---- */
-.scroll{flex:1;overflow-y:auto;padding:14px;-webkit-overflow-scrolling:touch}
+.scroll{flex:1;overflow-y:auto;padding:14px 14px calc(14px + env(safe-area-inset-bottom,0px));-webkit-overflow-scrolling:touch}
 .card{background:var(--card);border-radius:13px;padding:15px;margin-bottom:12px;box-shadow:var(--shadow)}
 .card-title{font-size:.9rem;font-weight:700;color:var(--blue);margin-bottom:12px;display:flex;align-items:center;gap:6px}
 .field{margin-bottom:11px}
@@ -112,7 +117,7 @@ html,body{height:100%;overflow:hidden;font-family:-apple-system,BlinkMacSystemFo
 /* ---- MODAL ---- */
 .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:100;align-items:flex-end;justify-content:center;padding:0}
 .modal-bg.on{display:flex}
-.modal{background:#fff;border-radius:20px 20px 0 0;padding:20px 18px 30px;width:100%;max-width:480px;max-height:92vh;overflow-y:auto}
+.modal{background:#fff;border-radius:20px 20px 0 0;padding:20px 18px calc(30px + env(safe-area-inset-bottom,0px));width:100%;max-width:480px;max-height:92vh;overflow-y:auto}
 @media(min-height:700px){
   .modal-bg{align-items:center;padding:16px}
   .modal{border-radius:18px;max-height:88vh}
@@ -786,6 +791,15 @@ async function startCamera() {
 let OPTS   = null;
 let lastDt = 0;
 
+// Reconhecimento não é estável quadro a quadro: a pessoa pisca, vira o rosto,
+// a luz muda — e um quadro falha. Zerar o botão a cada falha fazia ele acender
+// e apagar a cada 600 ms, e o dedo chegava nele já desabilitado. O
+// reconhecimento vale por RECONHECIDO_MS depois da última vez que bateu; só
+// depois disso é que a pessoa "saiu da frente".
+const RECONHECIDO_MS = 4000;
+let ultimoMatch = 0;
+const matchAindaVale = () => curMatch && Date.now() - ultimoMatch < RECONHECIDO_MS;
+
 function startDetect() {
   detecting = true;
   loop();
@@ -817,10 +831,11 @@ async function detectOnce() {
   const badge= document.getElementById('nameBadge');
 
   if (!dets.length) {
-    curMatch = null;
-    badge.style.display = 'none';
     ring.classList.remove('detected');
     msg.textContent = 'Posicione o rosto na câmera';
+    if (matchAindaVale()) return;            // segura o botão: falha de um quadro não é saída
+    curMatch = null;
+    badge.style.display = 'none';
     setPunchBtn(null);
     return;
   }
@@ -840,6 +855,7 @@ async function detectOnce() {
     if (m.label !== 'unknown' && m.distance < 0.55) {
       const user = userPorNome(m.label);
       curMatch = {name: m.label, distance: m.distance, plantao: !!(user && user.plantao)};
+      ultimoMatch = Date.now();
       badge.textContent  = m.label;
       badge.style.display = 'block';
       await setPunchBtn(curMatch);
@@ -849,6 +865,7 @@ async function detectOnce() {
     msg.textContent = 'Nenhum funcionário cadastrado';
   }
 
+  if (matchAindaVale()) return;              // idem: rosto detectado mas não batido neste quadro
   curMatch = null;
   badge.style.display = 'none';
   setPunchBtn(null, users.length ? 'Rosto não reconhecido' : 'Cadastre funcionários no Admin');
@@ -1723,6 +1740,23 @@ async function downloadOffline() {
   btn.disabled = false; btn.textContent = '⬇ Baixar tudo para uso offline';
   setTimeout(() => { bar.classList.remove('on'); fill.style.width = '0'; }, 800);
   offlineStatus();
+}
+
+// ─── ALTURA REAL DA TELA ─────────────────────────────────────────────────────
+// Só para navegador velho demais para `dvh` (ver o comentário no CSS). Mede a
+// área de fato visível e põe em `--app-h`. `visualViewport` já desconta a
+// barra do navegador; `innerHeight` é o último recurso.
+if (!(window.CSS && CSS.supports && CSS.supports('height', '100dvh'))) {
+  const vv = window.visualViewport;
+  const medirAltura = () => {
+    const h = (vv && vv.height) || window.innerHeight;
+    if (h > 0) document.documentElement.style.setProperty('--app-h', h + 'px');
+  };
+  medirAltura();                                    // antes da classe: var vazia zeraria a altura
+  document.documentElement.classList.add('h-medida');
+  window.addEventListener('resize', medirAltura);
+  window.addEventListener('orientationchange', () => setTimeout(medirAltura, 300));
+  if (vv) vv.addEventListener('resize', medirAltura);
 }
 
 // ─── BOOT ────────────────────────────────────────────────────────────────────

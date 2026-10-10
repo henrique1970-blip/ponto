@@ -200,6 +200,17 @@ async function esperaBoot(limite = 8000) {
   ok($('instHow').textContent.includes('Sincronize antes de remover'),
      'e avisa para sincronizar antes de desinstalar');
 
+  console.log('\n【7】 Altura da tela e recortes do aparelho');
+  // Mesmas regras da raiz (ver 【10】 do smoke.js). jsdom não faz layout: o que
+  // dá para garantir é que elas continuem no arquivo.
+  const SRC = fs.readFileSync(path.join(__dirname, '..', 'ponto2', 'index.html'), 'utf8');
+  ok(/viewport-fit=cover/.test(SRC), 'viewport-fit=cover — sem ele env(safe-area-*) é sempre 0');
+  ok(/\.view\{[^}]*height:100dvh/.test(SRC), '.view mede 100dvh (acompanha a barra do navegador)');
+  ok(/html\.h-medida \.view\{height:var\(--app-h\)\}/.test(SRC), 'plano B --app-h para navegador sem dvh');
+  ok(/\.punch-panel\{[^}]*env\(safe-area-inset-bottom/.test(SRC), 'painel do botão respeita a barra de gestos');
+  ok(/\.cam-wrap\{[^}]*min-height:0/.test(SRC), 'a câmera é quem encolhe quando a tela é curta');
+  ok(/status-bar-style" content="default"/.test(SRC), 'status bar do iPhone opaca: o conteúdo não passa por baixo do relógio');
+
   console.log('\n【6】 Erros de JavaScript');
   ok(erros.length === 0, 'nenhum erro no console', erros.join(' | '));
 

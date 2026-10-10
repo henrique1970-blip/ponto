@@ -16,12 +16,16 @@ html = html.replace(/<script src="https:\/\/cdn\.jsdelivr[^"]*"><\/script>/, `<s
     TinyFaceDetectorOptions: function(){},
     LabeledFaceDescriptors: function(l,d){this.label=l;this.descriptors=d;},
     FaceMatcher: function(){ this.findBestMatch = () => ({label:'unknown', distance:1}); },
+    // Quadros da câmera, controlados pelo teste com window.__setDets([...]).
+    detectAllFaces: () => ({ withFaceLandmarks: () => ({ withFaceDescriptors: async () => window.__dets || [] }) }),
     nets: {
       tinyFaceDetector:     { loadFromUri: async()=>{} },
       faceLandmark68TinyNet:{ loadFromUri: async()=>{} },
       faceRecognitionNet:   { loadFromUri: async()=>{} },
     },
   };
+  window.__dets = [];
+  window.__setDets = d => { window.__dets = d; };
 </script>`);
 
 // Gancho de teste: expõe as variáveis léxicas do script principal.
@@ -34,6 +38,8 @@ html = html.replace('</body>', `<script>
     set geoLast(v){geoLast=v},          // envelhece o último fix sem esperar 90 s
     set netAt(v){netAt=v},              // invalida o veredito de rede guardado
     get punching(){return punching},
+    get ultimoMatch(){return ultimoMatch}, set ultimoMatch(v){ultimoMatch=v},
+    get RECONHECIDO_MS(){return RECONHECIDO_MS}, detectOnce,
     get OPTS(){return OPTS},            // criado só depois dos modelos (offline)
     get minHours(){return minHours}, get jornadaH(){return jornadaH},
     get minEntre(){return minEntre}, get pausaMax(){return pausaMax},
@@ -289,6 +295,40 @@ function ok(cond, nome, extra='') {
      JSON.stringify(beto && {plantao: beto.plantao}));
   ok(/tag-plantao/.test($('userList').innerHTML), 'a lista mostra a etiqueta plantão');
   ok(!$('modalReg').classList.contains('on'), 'modal fecha depois de salvar');
+
+  console.log('\n【11】 Reconhecimento não pisca');
+  // O rosto falha em quadros isolados (piscada, cabeça virada, luz, aparelho
+  // lento). Antes, cada falha chamava setPunchBtn(null) e o botão acendia e
+  // apagava a cada 600 ms — o dedo chegava nele já desabilitado (relatado em
+  // campo, 10/10/2026). O reconhecimento passa a valer por RECONHECIDO_MS.
+  $('overlay').getContext = () => ({ clearRect(){}, strokeRect(){}, strokeStyle:'', lineWidth:0 });
+  w.__t.coolUntil = 0;
+  w.__setDets([]);                                   // nenhum rosto neste quadro
+  w.__t.curMatch = { name:'Lincon', distance:0.3, plantao:true };
+  w.__t.ultimoMatch = Date.now();
+  $('btnPunch').textContent = 'botão de pé';         // se o loop derrubar, isto some
+  await w.__t.detectOnce();
+  ok($('btnPunch').textContent === 'botão de pé' && w.__t.curMatch !== null,
+     'falha de um quadro não derruba o botão', $('btnPunch').textContent);
+  w.__t.ultimoMatch = Date.now() - (w.__t.RECONHECIDO_MS + 100);
+  await w.__t.detectOnce();
+  ok(w.__t.curMatch === null && $('btnPunch').textContent === 'Aguardando rosto…',
+     'passado o prazo sem rosto, o botão volta a esperar', $('btnPunch').textContent);
+
+  console.log('\n【10】 Altura da tela e recortes do aparelho');
+  // jsdom não faz layout: o que dá para garantir é que as regras que fazem o
+  // botão caber continuem no arquivo. Elas saíram de um caso real (09/10/2026):
+  // em alguns celulares o botão de registrar ficava fora da área visível,
+  // abaixo da faixa do relógio, sem como rolar até ele.
+  const SRC = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  ok(/viewport-fit=cover/.test(SRC), 'viewport-fit=cover — sem ele env(safe-area-*) é sempre 0');
+  ok(/\.view\{[^}]*height:100dvh/.test(SRC), '.view mede 100dvh (acompanha a barra do navegador)');
+  ok(/html\.h-medida \.view\{height:var\(--app-h\)\}/.test(SRC), 'plano B --app-h para navegador sem dvh');
+  ok(/CSS\.supports\('height', '100dvh'\)/.test(SRC), '… e o JS que mede só entra quando dvh falta');
+  ok(/\.punch-panel\{[^}]*env\(safe-area-inset-bottom/.test(SRC), 'painel do botão respeita a barra de gestos');
+  ok(/\.hdr\{[^}]*env\(safe-area-inset-top/.test(SRC), 'cabeçalho respeita o recorte do topo (notch em paisagem)');
+  ok(/status-bar-style" content="default"/.test(SRC), 'status bar do iPhone opaca: o conteúdo não passa por baixo do relógio');
+  ok(/\.cam-wrap\{[^}]*min-height:0/.test(SRC), 'a câmera é quem encolhe quando a tela é curta');
 
   console.log('\n【7】 Erros de JavaScript');
   ok(erros.length === 0, 'nenhum erro no console', erros.join(' | '));
