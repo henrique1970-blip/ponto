@@ -3,7 +3,7 @@
   "private": true,
   "description": "Testes do Ponto Digital e do Ponto Saída. Rode: npm install && npm test",
   "scripts": {
-    "test": "node smoke.js && node apps-script.test.js && node regra.test.js && node regra.test.js raiz && node ponto2-planilha.test.js && node ponto2-smoke.js && node calculos.test.js"
+    "test": "node desativado.test.js && node ponto2-planilha.test.js && node calculos.test.js"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.0.0",
