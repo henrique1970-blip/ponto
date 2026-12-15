@@ -4,6 +4,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const { JSDOM } = require('jsdom');
 const { IDBFactory } = require('fake-indexeddb');
 
+const MSG = 'Este aplicativo não está mais em uso';
 let falhas = 0;
 const ok = (c, m) => { console.log((c ? '  ok  ' : 'FALHA ') + m); if (!c) falhas++; };
 const espera = () => new Promise(r => setTimeout(r, 150));
@@ -35,8 +36,7 @@ async function cenario(dir, banco, {punches, webhook, resposta}) {
     const db = await pede(idb.open(banco));
     salvos = await pede(db.transaction('punches').objectStore('punches').getAll());
   }
-  return {texto: dom.window.document.querySelector('main').textContent,
-          aviso: dom.window.document.getElementById('envio').textContent,
+  return {texto: dom.window.document.querySelector('main').textContent.trim(),
           envios, salvos, bancos: await idb.databases()};
 }
 
@@ -63,8 +63,8 @@ async function swSeRemove(dir, meus) {
                                     ['ponto2', 'PontoSaida', ['ponto-saida-v14']]]) {
     console.log('\n' + (dir || 'raiz'));
     let r = await cenario(dir, banco, {resposta: bom});
-    ok(r.texto.includes('Este aplicativo não está mais em uso'), 'mostra a mensagem');
-    ok(!r.envios.length && !r.aviso && !r.bancos.length, 'aparelho novo: nada enviado, nenhum banco criado');
+    ok(r.texto === MSG, 'mostra só a mensagem');
+    ok(!r.envios.length && !r.bancos.length, 'aparelho novo: nada enviado, nenhum banco criado');
 
     r = await cenario(dir, banco, {punches: pend(), webhook: URL_CFG, resposta: bom});
     ok(r.envios.length === 1 && r.envios[0].url === URL_CFG && r.envios[0].records.map(p => p.id).join() === '2', 'envia só o pendente');
@@ -73,12 +73,12 @@ async function swSeRemove(dir, meus) {
     for (const [nome, resposta] of [['sem rede', async () => { throw new Error('rede'); }],
                                     ['erro do servidor', async () => ({json: async () => ({ok: false})})]]) {
       r = await cenario(dir, banco, {punches: pend(), webhook: URL_CFG, resposta});
-      ok(r.salvos[1].synced === false && r.aviso.includes('ainda não enviados'), nome + ': continua pendente e avisa');
+      ok(r.salvos[1].synced === false && r.texto === MSG, nome + ': continua pendente, tela só com a mensagem');
     }
 
     r = await cenario(dir, banco, {punches: pend(), resposta: bom});
     ok(dir ? r.envios.length === 1 && r.envios[0].url.startsWith('https://script.google.com/')
-           : !r.envios.length && r.aviso.includes('ainda não enviados'), 'sem webhook configurado: ' + (dir ? 'usa o padrão' : 'avisa'));
+           : !r.envios.length && !r.salvos[1].synced, 'sem webhook configurado: ' + (dir ? 'usa o padrão' : 'continua pendente'));
     await swSeRemove(dir, meus);
   }
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo');

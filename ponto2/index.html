@@ -12,22 +12,18 @@
 *{box-sizing:border-box;margin:0;padding:0}
 body{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#F0F4F8;color:#1A1A2E;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
 main{max-width:420px;width:100%;background:#FFF;border-top:6px solid #F5821F;border-radius:12px;padding:32px 24px;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.12)}
-h1{font-size:1.4rem;line-height:1.35;margin-bottom:12px}
-p{color:#4B5563;line-height:1.5}
-#envio{margin-top:20px;font-size:.9rem}
-#envio:empty{display:none}
+h1{font-size:1.4rem;line-height:1.35}
 </style>
 </head>
 <body>
 <main>
   <h1>Este aplicativo não está mais em uso</h1>
-  <p>O registro de ponto por aqui foi desativado.</p>
-  <p id="envio" role="status"></p>
 </main>
 <script>
 // Aplicativo desativado. O código antigo está no histórico do git (9b077ef).
 // Este script só envia à planilha os pontos que ficaram guardados no aparelho
-// sem envio. Nada é apagado do aparelho.
+// sem envio, em silêncio. Se falhar, tenta de novo na próxima abertura.
+// Nada é apagado do aparelho.
 const BANCO = 'PontoSaida';
 const WEBHOOK_PADRAO = 'https://script.google.com/macros/s/AKfycbyletoQ95lj2dy-RqZ3UtHFFWls8rUOya_Ad-6DPMH0STyJAxm2t_zFBnqOF8RgNA9oKA/exec';
 
@@ -51,20 +47,17 @@ let enviando = false;
 async function enviarPendentes() {
   if (enviando) return;
   enviando = true;
-  const aviso = document.getElementById('envio');
-  let pend = [];
   try {
     const db = await abrirBanco();
     if (!db) return;
     const loja = (nome, modo) => db.transaction(nome, modo).objectStore(nome);
-    pend = (await pedido(loja('punches', 'readonly').getAll())).filter(p => !p.synced);
+    const pend = (await pedido(loja('punches', 'readonly').getAll())).filter(p => !p.synced);
     if (!pend.length) return;
 
     const cfg = await pedido(loja('cfg', 'readonly').get('webhook'));
     const url = cfg ? cfg.v : WEBHOOK_PADRAO;
     if (!url) throw new Error('sem webhook');
 
-    aviso.textContent = `Enviando ${pend.length} registro(s) que ainda estavam neste aparelho…`;
     // text/plain evita o preflight CORS que o Apps Script rejeita. Reenvio não
     // duplica: a planilha descarta pela chave nome + horário.
     const r = await fetch(url, {
@@ -75,12 +68,8 @@ async function enviarPendentes() {
     const json = await r.json();
     if (!json.ok) throw new Error(json.error);
     for (const p of pend) { p.synced = true; await pedido(loja('punches', 'readwrite').put(p)); }
-    aviso.textContent = `${pend.length} registro(s) que estavam neste aparelho foram enviados.`;
   } catch (e) {
     console.warn('Envio final:', e);
-    if (pend.length) aviso.textContent =
-      `Há ${pend.length} registro(s) de ponto neste aparelho ainda não enviados. ` +
-      'Abra esta página com internet e, se o aviso continuar, procure o responsável. Não limpe os dados do navegador.';
   } finally { enviando = false; }
 }
 enviarPendentes();
